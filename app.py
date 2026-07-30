@@ -1945,7 +1945,7 @@ with st.sidebar:
 
         st.markdown("---")
         st.markdown("**📡 일별 실적 구글 시트 연동**")
-        GSHEET_URL = https://docs.google.com/spreadsheets/d/13HrIz6OytYDykXeXzXJ02I6XbaKin1YaKBoO2kBd6Bs/export?format=csv&gid=0
+        GSHEET_URL = "https://docs.google.com/spreadsheets/d/13HrIz6OytYDykXeXzXJ02I6XbaKin1YaKBoO2kBd6Bs/export?format=csv&gid=0"
         use_gsheet = st.toggle("구글 시트에서 실적 자동 가져오기", value=True, key="use_gsheet_toggle")
         if use_gsheet:
             st.caption("일별 공급량(MJ) + 평균기온을 월별 합산해 실적으로 사용합니다.")
@@ -2162,7 +2162,7 @@ elif main_tab == "공급량 분析(일)":
         month_df = clean_supply_month_df(month_df)
         day_df = clean_supply_day_df(day_df)
 
-        GSHEET_URL_D = https://docs.google.com/spreadsheets/d/13HrIz6OytYDykXeXzXJ02I6XbaKin1YaKBoO2kBd6Bs/export?format=csv&gid=0
+        GSHEET_URL_D = "https://docs.google.com/spreadsheets/d/13HrIz6OytYDykXeXzXJ02I6XbaKin1YaKBoO2kBd6Bs/export?format=csv&gid=0"
         use_gsheet_d = st.toggle("구글 시트에서 일별 실적 자동 가져오기", value=True, key="use_gsheet_d_toggle")
         if use_gsheet_d:
             st.caption("일별 공급량(MJ) + 평균기온을 구글 시트에서 불러옵니다.")
@@ -2493,126 +2493,126 @@ elif main_tab == "분기별 판매량 보고서":
                 else:
                     df_u = df_long_rpt[(df_long_rpt["그룹"] == usage_name) & (df_long_rpt["월"] <= max_month)]
 
-                    p_curr_plan = df_u[(df_u["연"] == sel_year_rpt) & (df_u["계획/실적"] == "계획")].groupby("월")["값"].sum()
-                    p_curr_act = df_u[(df_u["연"] == sel_year_rpt) & (df_u["계획/실적"] == "실적")].groupby("월")["값"].sum()
-                    p_prev_act = df_u[(df_u["연"] == sel_year_rpt-1) & (df_u["계획/실적"] == "실적")].groupby("월")["값"].sum()
+                p_curr_plan = df_u[(df_u["연"] == sel_year_rpt) & (df_u["계획/실적"] == "계획")].groupby("월")["값"].sum()
+                p_curr_act = df_u[(df_u["연"] == sel_year_rpt) & (df_u["계획/실적"] == "실적")].groupby("월")["값"].sum()
+                p_prev_act = df_u[(df_u["연"] == sel_year_rpt-1) & (df_u["계획/실적"] == "실적")].groupby("월")["값"].sum()
 
-                    sum_plan = p_curr_plan.sum()
-                    sum_act = p_curr_act.sum()
-                    sum_prev = p_prev_act.sum()
+                sum_plan = p_curr_plan.sum()
+                sum_act = p_curr_act.sum()
+                sum_prev = p_prev_act.sum()
 
-                    diff_prev = sum_act - sum_prev
-                    rate_prev = (sum_act / sum_prev * 100) if sum_prev > 0 else 0
-                    sign_prev = "+" if diff_prev > 0 else ""
+                diff_prev = sum_act - sum_prev
+                rate_prev = (sum_act / sum_prev * 100) if sum_prev > 0 else 0
+                sign_prev = "+" if diff_prev > 0 else ""
 
+                st.markdown(
+                    f"""
+                    <div style="display: flex; align-items: center; gap: 15px; margin-bottom: 10px;">
+                        <h4 style="margin: 0;">📈 {section_num}. 용도별 판매량 分析 : {usage_name}</h4>
+                    </div>
+                    """, unsafe_allow_html=True
+                )
+
+                months_list = list(range(1, max_month + 1))
+                col_c, col_m = st.columns([1, 2.5])
+
+                with col_c:
+                    st.markdown(f"**■ 누적 실적 비교 ({sel_quarter[:2]})**")
                     st.markdown(
                         f"""
-                        <div style="display: flex; align-items: center; gap: 15px; margin-bottom: 10px;">
-                            <h4 style="margin: 0;">📈 {section_num}. 용도별 판매량 分析 : {usage_name}</h4>
+                        <div style="background-color: #e2e8f0; border-left: 5px solid #1e3a8a; padding: 10px 10px; margin-bottom: 0px; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
+                            <div style="font-size: 14.5px; color: #1e3a8a; font-weight: 700; line-height: 1.5;">
+                                판매량: {sum_act:,.0f} {unit_str}<br>
+                                전년대비: {sign_prev}{diff_prev:,.0f} ({rate_prev:.1f}%)
+                            </div>
                         </div>
                         """, unsafe_allow_html=True
                     )
 
-                    months_list = list(range(1, max_month + 1))
-                    col_c, col_m = st.columns([1, 2.5])
+                    fig_c = go.Figure()
+                    fig_c.add_trace(go.Bar(x=[f"{sel_year_rpt}년<br>계획", f"{sel_year_rpt}년<br>실적", f"{sel_year_rpt-1}년<br>실적"],
+                                           y=[sum_plan, sum_act, sum_prev],
+                                           marker_color=[COLOR_PLAN, COLOR_ACT, COLOR_PREV],
+                                           text=[f"{sum_plan:,.0f}", f"{sum_act:,.0f}", f"{sum_prev:,.0f}"],
+                                           textposition='auto', textfont=dict(size=14)))
+                    fig_c.update_layout(margin=dict(t=25, b=10, l=10, r=10), height=420, showlegend=False)
+                    st.plotly_chart(fig_c, use_container_width=True)
 
-                    with col_c:
-                        st.markdown(f"**■ 누적 실적 비교 ({sel_quarter[:2]})**")
-                        st.markdown(
-                            f"""
-                            <div style="background-color: #e2e8f0; border-left: 5px solid #1e3a8a; padding: 10px 10px; margin-bottom: 0px; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
-                                <div style="font-size: 14.5px; color: #1e3a8a; font-weight: 700; line-height: 1.5;">
-                                    판매량: {sum_act:,.0f} {unit_str}<br>
-                                    전년대비: {sign_prev}{diff_prev:,.0f} ({rate_prev:.1f}%)
-                                </div>
-                            </div>
-                            """, unsafe_allow_html=True
-                        )
+                with col_m:
+                    st.markdown("**■ 월별 실적 비교**")
+                    st.markdown("<div style='padding: 1px; margin-bottom: 27px; line-height: 1.5;'>&nbsp;<br>&nbsp;</div>", unsafe_allow_html=True)
 
-                        fig_c = go.Figure()
-                        fig_c.add_trace(go.Bar(x=[f"{sel_year_rpt}년<br>계획", f"{sel_year_rpt}년<br>실적", f"{sel_year_rpt-1}년<br>실적"],
-                                               y=[sum_plan, sum_act, sum_prev],
-                                               marker_color=[COLOR_PLAN, COLOR_ACT, COLOR_PREV],
-                                               text=[f"{sum_plan:,.0f}", f"{sum_act:,.0f}", f"{sum_prev:,.0f}"],
-                                               textposition='auto', textfont=dict(size=14)))
-                        fig_c.update_layout(margin=dict(t=25, b=10, l=10, r=10), height=420, showlegend=False)
-                        st.plotly_chart(fig_c, use_container_width=True)
+                    fig_m = go.Figure()
 
-                    with col_m:
-                        st.markdown("**■ 월별 실적 비교**")
-                        st.markdown("<div style='padding: 1px; margin-bottom: 27px; line-height: 1.5;'>&nbsp;<br>&nbsp;</div>", unsafe_allow_html=True)
+                    vals_plan = [p_curr_plan.get(m, 0) for m in months_list]
+                    vals_act = [p_curr_act.get(m, 0) for m in months_list]
+                    vals_prev = [p_prev_act.get(m, 0) for m in months_list]
 
-                        fig_m = go.Figure()
+                    fig_m.add_trace(go.Bar(x=months_list, y=vals_plan, name=f'{sel_year_rpt}년 계획', marker_color=COLOR_PLAN, text=[f"{v:,.0f}" if v>0 else "" for v in vals_plan], textposition='auto', textfont=dict(size=11)))
+                    fig_m.add_trace(go.Bar(x=months_list, y=vals_act, name=f'{sel_year_rpt}년 실적', marker_color=COLOR_ACT, text=[f"{v:,.0f}" if v>0 else "" for v in vals_act], textposition='auto', textfont=dict(size=11)))
+                    fig_m.add_trace(go.Bar(x=months_list, y=vals_prev, name=f'{sel_year_rpt-1}년 실적', marker_color=COLOR_PREV, text=[f"{v:,.0f}" if v>0 else "" for v in vals_prev], textposition='auto', textfont=dict(size=11)))
 
-                        vals_plan = [p_curr_plan.get(m, 0) for m in months_list]
-                        vals_act = [p_curr_act.get(m, 0) for m in months_list]
-                        vals_prev = [p_prev_act.get(m, 0) for m in months_list]
+                    fig_m.update_layout(barmode='group', xaxis=dict(tickmode='linear', tick0=1, dtick=1), xaxis_title="월", yaxis_title=f"판매량({unit_str})", margin=dict(t=10, b=10, l=10, r=10), height=420, legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1))
+                    st.plotly_chart(fig_m, use_container_width=True)
 
-                        fig_m.add_trace(go.Bar(x=months_list, y=vals_plan, name=f'{sel_year_rpt}년 계획', marker_color=COLOR_PLAN, text=[f"{v:,.0f}" if v>0 else "" for v in vals_plan], textposition='auto', textfont=dict(size=11)))
-                        fig_m.add_trace(go.Bar(x=months_list, y=vals_act, name=f'{sel_year_rpt}년 실적', marker_color=COLOR_ACT, text=[f"{v:,.0f}" if v>0 else "" for v in vals_act], textposition='auto', textfont=dict(size=11)))
-                        fig_m.add_trace(go.Bar(x=months_list, y=vals_prev, name=f'{sel_year_rpt-1}년 실적', marker_color=COLOR_PREV, text=[f"{v:,.0f}" if v>0 else "" for v in vals_prev], textposition='auto', textfont=dict(size=11)))
+                if usage_name in ["산업용", "업무용"] and not df_csv_tab.empty and val_col in df_csv_tab.columns:
+                    st.markdown(f"**■ 세부 업종별 판매량 비교 (당해연도 vs 전년도)**")
 
-                        fig_m.update_layout(barmode='group', xaxis=dict(tickmode='linear', tick0=1, dtick=1), xaxis_title="월", yaxis_title=f"판매량({unit_str})", margin=dict(t=10, b=10, l=10, r=10), height=420, legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1))
-                        st.plotly_chart(fig_m, use_container_width=True)
+                    csv_products = df_csv_tab["상품명"].astype(str).str.replace(r"\s+", "", regex=True)
 
-                    if usage_name in ["산업용", "업무용"] and not df_csv_tab.empty and val_col in df_csv_tab.columns:
-                        st.markdown(f"**■ 세부 업종별 판매량 비교 (당해연도 vs 전년도)**")
+                    if usage_name == "산업용":
+                        df_sub_filtered = df_csv_tab[(csv_products == "산업용") & (df_csv_tab["월_csv"] <= max_month)].copy()
+                        grp_col = "업종"
+                    else:
+                        valid_biz_nospaces = ["냉난방용(업무)", "업무난방용", "주한미군"]
+                        df_sub_filtered = df_csv_tab[(csv_products.isin(valid_biz_nospaces)) & (df_csv_tab["월_csv"] <= max_month)].copy()
+                        if "업종분류" in df_sub_filtered.columns:
+                            df_sub_filtered["업종"] = df_sub_filtered["업종분류"]
+                        grp_col = "업종"
 
-                        csv_products = df_csv_tab["상품명"].astype(str).str.replace(r"\s+", "", regex=True)
+                    if not df_sub_filtered.empty and grp_col in df_sub_filtered.columns:
+                        curr_ind_grp = df_sub_filtered[df_sub_filtered["연_csv"] == sel_year_rpt].groupby(grp_col, as_index=False)[val_col].sum().rename(columns={val_col: f"{sel_year_rpt}년"})
+                        prev_ind_grp = df_sub_filtered[df_sub_filtered["연_csv"] == sel_year_rpt - 1].groupby(grp_col, as_index=False)[val_col].sum().rename(columns={val_col: f"{sel_year_rpt-1}년"})
 
-                        if usage_name == "산업용":
-                            df_sub_filtered = df_csv_tab[(csv_products == "산업용") & (df_csv_tab["월_csv"] <= max_month)].copy()
-                            grp_col = "업종"
+                        ind_comp = pd.merge(curr_ind_grp, prev_ind_grp, on=grp_col, how="outer").fillna(0)
+                        ind_comp = ind_comp.sort_values(f"{sel_year_rpt}년", ascending=False).reset_index(drop=True)
+
+                        csv_total_curr = ind_comp[f"{sel_year_rpt}년"].sum()
+                        csv_total_prev = ind_comp[f"{sel_year_rpt-1}년"].sum()
+                        scale_c = (sum_act / csv_total_curr) if csv_total_curr > 0 else 1.0
+                        scale_p = (sum_prev / csv_total_prev) if csv_total_prev > 0 else 1.0
+                        ind_comp[f"{sel_year_rpt}년"] = ind_comp[f"{sel_year_rpt}년"] * scale_c
+                        ind_comp[f"{sel_year_rpt-1}년"] = ind_comp[f"{sel_year_rpt-1}년"] * scale_p
+
+                        if len(ind_comp) > 10:
+                            top10_df = ind_comp.iloc[:10].copy()
+                            others_df = ind_comp.iloc[10:].copy()
+                            o_c = max(others_df[f"{sel_year_rpt}년"].sum(), 0)
+                            o_p = max(others_df[f"{sel_year_rpt-1}년"].sum(), 0)
+                            others_row = pd.DataFrame([{
+                                grp_col: "기타",
+                                f"{sel_year_rpt}년": o_c,
+                                f"{sel_year_rpt-1}년": o_p
+                            }])
+                            ind_comp_plot = pd.concat([top10_df, others_row], ignore_index=True)
                         else:
-                            valid_biz_nospaces = ["냉난방용(업무)", "업무난방용", "주한미군"]
-                            df_sub_filtered = df_csv_tab[(csv_products.isin(valid_biz_nospaces)) & (df_csv_tab["월_csv"] <= max_month)].copy()
-                            if "업종분류" in df_sub_filtered.columns:
-                                df_sub_filtered["업종"] = df_sub_filtered["업종분류"]
-                            grp_col = "업종"
+                            ind_comp_plot = ind_comp.copy()
 
-                        if not df_sub_filtered.empty and grp_col in df_sub_filtered.columns:
-                            curr_ind_grp = df_sub_filtered[df_sub_filtered["연_csv"] == sel_year_rpt].groupby(grp_col, as_index=False)[val_col].sum().rename(columns={val_col: f"{sel_year_rpt}년"})
-                            prev_ind_grp = df_sub_filtered[df_sub_filtered["연_csv"] == sel_year_rpt - 1].groupby(grp_col, as_index=False)[val_col].sum().rename(columns={val_col: f"{sel_year_rpt-1}년"})
+                        ind_comp_plot["증감절대값"] = abs(ind_comp_plot[f"{sel_year_rpt}년"] - ind_comp_plot[f"{sel_year_rpt-1}년"])
+                        max_diff_idx = ind_comp_plot["증감절대값"].idxmax()
 
-                            ind_comp = pd.merge(curr_ind_grp, prev_ind_grp, on=grp_col, how="outer").fillna(0)
-                            ind_comp = ind_comp.sort_values(f"{sel_year_rpt}년", ascending=False).reset_index(drop=True)
+                        colors_act = [COLOR_ACT] * len(ind_comp_plot)
+                        if pd.notna(max_diff_idx):
+                            colors_act[max_diff_idx] = "#d32f2f"
 
-                            csv_total_curr = ind_comp[f"{sel_year_rpt}년"].sum()
-                            csv_total_prev = ind_comp[f"{sel_year_rpt-1}년"].sum()
-                            scale_c = (sum_act / csv_total_curr) if csv_total_curr > 0 else 1.0
-                            scale_p = (sum_prev / csv_total_prev) if csv_total_prev > 0 else 1.0
-                            ind_comp[f"{sel_year_rpt}년"] = ind_comp[f"{sel_year_rpt}년"] * scale_c
-                            ind_comp[f"{sel_year_rpt-1}년"] = ind_comp[f"{sel_year_rpt-1}년"] * scale_p
+                        fig_ind = go.Figure()
+                        fig_ind.add_trace(go.Bar(x=ind_comp_plot[grp_col], y=ind_comp_plot[f"{sel_year_rpt}년"], name=f'{sel_year_rpt}년', marker_color=colors_act, text=[f"{v:,.0f}" if v>0 else "" for v in ind_comp_plot[f"{sel_year_rpt}년"]], textposition='auto', textfont=dict(size=11)))
+                        fig_ind.add_trace(go.Bar(x=ind_comp_plot[grp_col], y=ind_comp_plot[f"{sel_year_rpt-1}년"], name=f'{sel_year_rpt-1}년', marker_color=COLOR_PREV, text=[f"{v:,.0f}" if v>0 else "" for v in ind_comp_plot[f"{sel_year_rpt-1}년"]], textposition='auto', textfont=dict(size=11)))
 
-                            if len(ind_comp) > 10:
-                                top10_df = ind_comp.iloc[:10].copy()
-                                others_df = ind_comp.iloc[10:].copy()
-                                o_c = max(others_df[f"{sel_year_rpt}년"].sum(), 0)
-                                o_p = max(others_df[f"{sel_year_rpt-1}년"].sum(), 0)
-                                others_row = pd.DataFrame([{
-                                    grp_col: "기타",
-                                    f"{sel_year_rpt}년": o_c,
-                                    f"{sel_year_rpt-1}년": o_p
-                                }])
-                                ind_comp_plot = pd.concat([top10_df, others_row], ignore_index=True)
-                            else:
-                                ind_comp_plot = ind_comp.copy()
-
-                            ind_comp_plot["증감절대값"] = abs(ind_comp_plot[f"{sel_year_rpt}년"] - ind_comp_plot[f"{sel_year_rpt-1}년"])
-                            max_diff_idx = ind_comp_plot["증감절대값"].idxmax()
-
-                            colors_act = [COLOR_ACT] * len(ind_comp_plot)
-                            if pd.notna(max_diff_idx):
-                                colors_act[max_diff_idx] = "#d32f2f"
-
-                            fig_ind = go.Figure()
-                            fig_ind.add_trace(go.Bar(x=ind_comp_plot[grp_col], y=ind_comp_plot[f"{sel_year_rpt}년"], name=f'{sel_year_rpt}년', marker_color=colors_act, text=[f"{v:,.0f}" if v>0 else "" for v in ind_comp_plot[f"{sel_year_rpt}년"]], textposition='auto', textfont=dict(size=11)))
-                            fig_ind.add_trace(go.Bar(x=ind_comp_plot[grp_col], y=ind_comp_plot[f"{sel_year_rpt-1}년"], name=f'{sel_year_rpt-1}년', marker_color=COLOR_PREV, text=[f"{v:,.0f}" if v>0 else "" for v in ind_comp_plot[f"{sel_year_rpt-1}년"]], textposition='auto', textfont=dict(size=11)))
-
-                            fig_ind.update_layout(barmode='group', xaxis_title="", yaxis_title=f"판매량({unit_str})", margin=dict(t=10, b=10, l=10, r=10), height=420, legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1))
-                            st.plotly_chart(fig_ind, use_container_width=True)
-                        else:
-                            st.info("해당 용도의 세부 업종 데이터가 없습니다.")
+                        fig_ind.update_layout(barmode='group', xaxis_title="", yaxis_title=f"판매량({unit_str})", margin=dict(t=10, b=10, l=10, r=10), height=420, legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1))
+                        st.plotly_chart(fig_ind, use_container_width=True)
+                    else:
+                        st.info("해당 용도의 세부 업종 데이터가 없습니다.")
 
                 render_comment_section(f"📝 {usage_name} 세부 코멘트 작성", db_key, curr_db, comments_db, 100, f"{usage_name}의 월별 편차 원인 및 특이사항을 기록하세요.", f"{usage_name}_{key_sfx}")
                 st.markdown("<br>", unsafe_allow_html=True)
