@@ -1987,7 +1987,7 @@ def customer_search_tab(df_csv: pd.DataFrame, val_col: str, unit_str: str, key_p
 
     # 주소 컬럼 탐색 (주소, 설치주소, 공급주소 등 다양한 컬럼명 대응)
     addr_col = None
-    for c in ["주소", "설치주소", "공급주소", "사용장소주소", "사용자주소", "address"]:
+    for c in ["지번주소", "주소", "설치주소", "공급주소", "사용장소주소", "사용자주소", "address"]:
         if c in cust_df.columns:
             addr_col = c
             break
