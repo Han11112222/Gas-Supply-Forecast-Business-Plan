@@ -1889,8 +1889,6 @@ def temperature_supply_band_section(day_df: pd.DataFrame, default_month: int = 1
 def customer_search_tab(df_csv: pd.DataFrame, val_col: str, unit_str: str, key_prefix: str = "cs_"):
     """고객 검색 탭: 업체명 검색 → 당월/연간누적/전년비교 차트"""
 
-    st.markdown("## 🔍 고객 검색")
-
     if df_csv.empty or val_col not in df_csv.columns:
         st.warning(
             f"업종별 데이터가 없습니다. 좌측 사이드바에서 '{unit_str}' 단위에 맞는 CSV 파일을 업로드해 주세요."
@@ -1987,12 +1985,30 @@ def customer_search_tab(df_csv: pd.DataFrame, val_col: str, unit_str: str, key_p
     prod_name = cust_df["상품명"].dropna().unique().tolist() if "상품명" in cust_df.columns else []
     ind_name = cust_df["업종"].dropna().unique().tolist() if "업종" in cust_df.columns else []
 
+    # 주소 컬럼 탐색 (주소, 설치주소, 공급주소 등 다양한 컬럼명 대응)
+    addr_col = None
+    for c in ["주소", "설치주소", "공급주소", "사용장소주소", "사용자주소", "address"]:
+        if c in cust_df.columns:
+            addr_col = c
+            break
+    addr_val = ""
+    if addr_col:
+        addrs = cust_df[addr_col].dropna().astype(str).unique().tolist()
+        addrs = [a for a in addrs if a.strip() and a.strip() != "nan"]
+        if addrs:
+            addr_val = addrs[0]  # 대표 주소 1개만 표시
+
     info_parts = []
     if prod_name:
-        info_parts.append(f"용도: <b>{', '.join(prod_name)}</b>")
+        info_parts.append(f"용도: <b>{', '.join(str(p) for p in prod_name)}</b>")
     if ind_name:
-        info_parts.append(f"업종: <b>{', '.join(ind_name)}</b>")
+        info_parts.append(f"업종: <b>{', '.join(str(i) for i in ind_name)}</b>")
     info_html = " &nbsp;|&nbsp; ".join(info_parts) if info_parts else ""
+
+    addr_html = (
+        f'<div style="font-size:13px; color:#6b7280; margin-top:5px;">📍 {addr_val}</div>'
+        if addr_val else ""
+    )
 
     st.markdown(
         f"""
@@ -2003,6 +2019,7 @@ def customer_search_tab(df_csv: pd.DataFrame, val_col: str, unit_str: str, key_p
                 🏢 {sel_customer}
             </div>
             <div style="font-size:14px; color:#374151;">{info_html}</div>
+            {addr_html}
         </div>
         """,
         unsafe_allow_html=True,
