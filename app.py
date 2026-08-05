@@ -1002,7 +1002,7 @@ def plan_vs_actual_usage_section(long_df: pd.DataFrame, unit_label: str, key_pre
 
 
 # ─────────────────────────────────────────────────────────
-# 4. (판매량) 기간별 스택 + 라인  ★ 이 함수만 수정됨 ★
+# 4. (판매량) 기간별 스택 + 라인
 # ─────────────────────────────────────────────────────────
 def half_year_stacked_section(long_df: pd.DataFrame, unit_label: str, key_prefix: str = ""):
     st.markdown("### 🧱 기간별 용도 누적 실적 (스택형 막대 + 라인)")
@@ -1056,7 +1056,6 @@ def half_year_stacked_section(long_df: pd.DataFrame, unit_label: str, key_prefix
         st.info("선택 기준에 해당하는 데이터가 없어.")
         return
 
-    # ── 그룹을 가정용 / 산업용 / 기타 3개로 재분류 ──────────────
     def map_to_3group(grp: str) -> str:
         if grp == "가정용":
             return "가정용"
@@ -1069,7 +1068,6 @@ def half_year_stacked_section(long_df: pd.DataFrame, unit_label: str, key_prefix
 
     grp = base.groupby(["연", "그룹3"], as_index=False)["값"].sum()
 
-    # 연도별 합계 & 비율
     total_per_year = grp.groupby("연")["값"].transform("sum")
     grp["비율(%)"] = (grp["값"] / total_per_year * 100).round(1)
     grp["텍스트"] = grp.apply(
@@ -1078,7 +1076,6 @@ def half_year_stacked_section(long_df: pd.DataFrame, unit_label: str, key_prefix
     )
     grp["연_str"] = grp["연"].astype(str)
 
-    # 연도별 합계 피벗 (annotation + 꺾은선용)
     pivot_total = grp.groupby("연")["값"].sum().reset_index().set_index("연")
     pivot_total.columns = ["합계"]
 
@@ -1123,7 +1120,6 @@ def half_year_stacked_section(long_df: pd.DataFrame, unit_label: str, key_prefix
         xaxis=dict(linecolor="#DDDDDD"),
     )
 
-    # ── 바 상단 총합계 annotation ──────────────────────────────
     for yr in sel_years:
         if yr in pivot_total.index:
             val = pivot_total.loc[yr, "합계"]
@@ -1136,7 +1132,6 @@ def half_year_stacked_section(long_df: pd.DataFrame, unit_label: str, key_prefix
                 font=dict(size=15, color="black"),
             )
 
-    # ── 전체 합계 꺾은선 (주황 실선) ──────────────────────────
     totals = [pivot_total.loc[yr, "합계"] if yr in pivot_total.index else 0 for yr in sel_years]
     years_str = [str(y) for y in sel_years]
 
@@ -1889,6 +1884,282 @@ def temperature_supply_band_section(day_df: pd.DataFrame, default_month: int = 1
 
 
 # ─────────────────────────────────────────────────────────
+# ★ 고객 검색 탭 전용 함수
+# ─────────────────────────────────────────────────────────
+def customer_search_tab(df_csv: pd.DataFrame, val_col: str, unit_str: str, key_prefix: str = "cs_"):
+    """고객 검색 탭: 업체명 검색 → 당월/연간누적/전년비교 차트"""
+
+    st.markdown("## 🔍 고객 검색")
+
+    if df_csv.empty or val_col not in df_csv.columns:
+        st.warning(
+            f"업종별 데이터가 없습니다. 좌측 사이드바에서 '{unit_str}' 단위에 맞는 CSV 파일을 업로드해 주세요."
+        )
+        return
+
+    # ── 연도·월 파싱 확인 ────────────────────────────────
+    if "연_csv" not in df_csv.columns or "월_csv" not in df_csv.columns:
+        st.warning("날짜 파싱 컬럼(연_csv, 월_csv)이 없습니다. 데이터를 다시 확인해 주세요.")
+        return
+
+    if "고객명" not in df_csv.columns:
+        st.warning("'고객명' 컬럼이 없습니다. CSV 파일 형식을 확인해 주세요.")
+        return
+
+    # ── 기준 연도·월 선택 ────────────────────────────────
+    avail_years = sorted(df_csv["연_csv"].dropna().astype(int).unique().tolist())
+    if not avail_years:
+        st.info("연도 정보가 없습니다.")
+        return
+
+    # 실적이 있는 최신 연월 자동 설정
+    default_year = avail_years[-1]
+    avail_months_for_year = sorted(
+        df_csv[df_csv["연_csv"] == default_year]["월_csv"].dropna().astype(int).unique().tolist()
+    )
+    default_month = avail_months_for_year[-1] if avail_months_for_year else 1
+
+    col_y, col_m, col_mode = st.columns([1, 1, 1.5])
+    with col_y:
+        sel_year = st.selectbox("기준 연도", avail_years,
+                                index=avail_years.index(default_year),
+                                key=f"{key_prefix}year")
+    with col_m:
+        sel_month = st.selectbox("기준 월", list(range(1, 13)),
+                                 index=default_month - 1,
+                                 key=f"{key_prefix}month")
+    with col_mode:
+        agg_mode = st.radio("집계 기준", ["당월", "연간누적"],
+                            index=0, horizontal=True,
+                            key=f"{key_prefix}agg_mode")
+
+    st.markdown("---")
+
+    # ── 고객명 검색 ──────────────────────────────────────
+    search_query = st.text_input(
+        "🔎 업체명 검색 (일부 입력 가능)",
+        placeholder="예: 경북대, 삼성, 포스코 ...",
+        key=f"{key_prefix}search"
+    )
+
+    all_customers = sorted(df_csv["고객명"].dropna().astype(str).unique().tolist())
+
+    if search_query.strip():
+        filtered_customers = [c for c in all_customers if search_query.strip().lower() in c.lower()]
+    else:
+        filtered_customers = all_customers
+
+    if not filtered_customers:
+        st.info("검색 결과가 없습니다. 다른 키워드로 검색해 보세요.")
+        return
+
+    sel_customer = st.selectbox(
+        f"분석할 고객명을 선택하세요 (총 {len(filtered_customers)}개)",
+        filtered_customers,
+        key=f"{key_prefix}sel_customer"
+    )
+
+    if not sel_customer:
+        return
+
+    st.markdown("---")
+
+    # ── 데이터 필터링 ────────────────────────────────────
+    cust_df = df_csv[df_csv["고객명"] == sel_customer].copy()
+    prev_year = sel_year - 1
+
+    if agg_mode == "당월":
+        curr_df = cust_df[(cust_df["연_csv"] == sel_year) & (cust_df["월_csv"] == sel_month)]
+        prev_df = cust_df[(cust_df["연_csv"] == prev_year) & (cust_df["월_csv"] == sel_month)]
+        period_label = f"{sel_month}월 당월"
+    else:
+        curr_df = cust_df[(cust_df["연_csv"] == sel_year) & (cust_df["월_csv"] <= sel_month)]
+        prev_df = cust_df[(cust_df["연_csv"] == prev_year) & (cust_df["월_csv"] <= sel_month)]
+        period_label = f"1~{sel_month}월 누적"
+
+    sum_curr = curr_df[val_col].sum()
+    sum_prev = prev_df[val_col].sum()
+    diff_val = sum_curr - sum_prev
+    rate_val = (sum_curr / sum_prev * 100) if sum_prev > 0 else 0
+    sign_str = "+" if diff_val > 0 else ""
+
+    # ── 고객 기본 정보 카드 ───────────────────────────────
+    prod_name = cust_df["상품명"].dropna().unique().tolist() if "상품명" in cust_df.columns else []
+    ind_name = cust_df["업종"].dropna().unique().tolist() if "업종" in cust_df.columns else []
+
+    info_parts = []
+    if prod_name:
+        info_parts.append(f"용도: <b>{', '.join(prod_name)}</b>")
+    if ind_name:
+        info_parts.append(f"업종: <b>{', '.join(ind_name)}</b>")
+    info_html = " &nbsp;|&nbsp; ".join(info_parts) if info_parts else ""
+
+    st.markdown(
+        f"""
+        <div style="background:linear-gradient(135deg,#eff6ff,#dbeafe);
+                    border-left:5px solid #1e40af; border-radius:12px;
+                    padding:16px 20px; margin-bottom:18px;">
+            <div style="font-size:20px; font-weight:800; color:#1e3a8a; margin-bottom:6px;">
+                🏢 {sel_customer}
+            </div>
+            <div style="font-size:14px; color:#374151;">{info_html}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # ── 핵심 지표 카드 3개 ────────────────────────────────
+    m1, m2, m3 = st.columns(3)
+    with m1:
+        render_metric_card("📗", f"{sel_year}년 실적 ({period_label})",
+                           f"{sum_curr:,.0f} {unit_str}", "", color="#16a34a")
+    with m2:
+        render_metric_card("📙", f"{prev_year}년 실적 ({period_label})",
+                           f"{sum_prev:,.0f} {unit_str}" if sum_prev > 0 else "-",
+                           "", color="#f97316")
+    with m3:
+        diff_color = "#16a34a" if diff_val >= 0 else "#dc2626"
+        render_metric_card(
+            "📊", "전년대비 증감",
+            f"{sign_str}{diff_val:,.0f} {unit_str}",
+            f"증감률: {rate_val:.1f}%",
+            color=diff_color
+        )
+
+    st.markdown("<br>", unsafe_allow_html=True)
+
+    # ── 누적 비교 + 월별 추이 차트 ───────────────────────
+    cc1, cc2 = st.columns([1, 2])
+
+    with cc1:
+        st.markdown(f"##### '{sel_customer}' 누적 사용량 ({period_label})")
+        fig_cum = go.Figure()
+        fig_cum.add_trace(go.Bar(
+            x=[f"{sel_year}년", f"{prev_year}년"],
+            y=[sum_curr, sum_prev],
+            marker_color=[COLOR_ACT, COLOR_PREV],
+            text=[f"{sum_curr:,.0f}", f"{sum_prev:,.0f}"],
+            textposition="auto",
+            textfont=dict(size=14),
+        ))
+        if sum_prev > 0:
+            fig_cum.add_annotation(
+                x=0.5, y=1.08, xref="paper", yref="paper",
+                text=f"<b>전년대비: {sign_str}{diff_val:,.0f} ({rate_val:.1f}%)</b>",
+                showarrow=False,
+                font=dict(size=13, color="#dc2626" if diff_val < 0 else "#1d4ed8"),
+                bgcolor="#f8f9fa", bordercolor="#d0d7e5",
+                borderwidth=1, borderpad=4,
+            )
+        fig_cum.update_layout(
+            margin=dict(t=55, b=10, l=10, r=10),
+            height=380,
+            showlegend=False,
+            yaxis_title=f"사용량 ({unit_str})",
+        )
+        st.plotly_chart(fig_cum, use_container_width=True)
+
+    with cc2:
+        st.markdown(f"##### '{sel_customer}' 월별 사용량 추이")
+
+        months_range = list(range(1, sel_month + 1))
+        curr_by_month = (
+            cust_df[cust_df["연_csv"] == sel_year]
+            .groupby("월_csv")[val_col].sum()
+            .reindex(months_range, fill_value=0)
+        )
+        prev_by_month = (
+            cust_df[cust_df["연_csv"] == prev_year]
+            .groupby("월_csv")[val_col].sum()
+            .reindex(months_range, fill_value=0)
+        )
+
+        fig_mon = go.Figure()
+        fig_mon.add_trace(go.Bar(
+            x=months_range,
+            y=curr_by_month.values,
+            name=f"{sel_year}년",
+            marker_color=COLOR_ACT,
+            text=[f"{v:,.0f}" if v > 0 else "" for v in curr_by_month.values],
+            textposition="auto",
+            textfont=dict(size=11),
+        ))
+        fig_mon.add_trace(go.Bar(
+            x=months_range,
+            y=prev_by_month.values,
+            name=f"{prev_year}년",
+            marker_color=COLOR_PREV,
+            text=[f"{v:,.0f}" if v > 0 else "" for v in prev_by_month.values],
+            textposition="auto",
+            textfont=dict(size=11),
+        ))
+        fig_mon.update_layout(
+            barmode="group",
+            xaxis=dict(tickmode="linear", tick0=1, dtick=1, title="월"),
+            yaxis_title=f"사용량 ({unit_str})",
+            margin=dict(t=30, b=10, l=10, r=10),
+            height=380,
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        )
+        st.plotly_chart(fig_mon, use_container_width=True)
+
+    # ── 월별 상세 수치 표 ─────────────────────────────────
+    st.markdown("##### 📋 월별 상세 수치")
+    months_all_range = list(range(1, 13))
+    curr_all = (
+        cust_df[cust_df["연_csv"] == sel_year]
+        .groupby("월_csv")[val_col].sum()
+        .reindex(months_all_range, fill_value=0)
+    )
+    prev_all = (
+        cust_df[cust_df["연_csv"] == prev_year]
+        .groupby("월_csv")[val_col].sum()
+        .reindex(months_all_range, fill_value=0)
+    )
+
+    detail_df = pd.DataFrame({
+        "월": months_all_range,
+        f"{sel_year}년": curr_all.values,
+        f"{prev_year}년": prev_all.values,
+    })
+    detail_df["증감"] = detail_df[f"{sel_year}년"] - detail_df[f"{prev_year}년"]
+    detail_df["증감률(%)"] = np.where(
+        detail_df[f"{prev_year}년"] > 0,
+        detail_df[f"{sel_year}년"] / detail_df[f"{prev_year}년"] * 100,
+        np.nan,
+    )
+
+    # 누적 합계 행
+    subtotal = {
+        "월": f"💡 합계(1~{sel_month}월)",
+        f"{sel_year}년": detail_df[detail_df["월"] <= sel_month][f"{sel_year}년"].sum(),
+        f"{prev_year}년": detail_df[detail_df["월"] <= sel_month][f"{prev_year}년"].sum(),
+        "증감": detail_df[detail_df["월"] <= sel_month]["증감"].sum(),
+        "증감률(%)": np.nan,
+    }
+    s_curr = subtotal[f"{sel_year}년"]
+    s_prev = subtotal[f"{prev_year}년"]
+    if s_prev > 0:
+        subtotal["증감률(%)"] = s_curr / s_prev * 100
+
+    detail_df = pd.concat(
+        [detail_df, pd.DataFrame([subtotal])], ignore_index=True
+    )
+
+    styled_detail = center_style(
+        detail_df.style.format(
+            {
+                f"{sel_year}년": "{:,.0f}",
+                f"{prev_year}년": "{:,.0f}",
+                "증감": "{:,.0f}",
+                "증감률(%)": "{:,.1f}",
+            }
+        ).apply(highlight_subtotal, axis=1)
+    )
+    st.dataframe(styled_detail, use_container_width=True, hide_index=True)
+
+
+# ─────────────────────────────────────────────────────────
 # 메인 레이아웃
 # ─────────────────────────────────────────────────────────
 st.title("📊 판매량/공급량 분석 보고서")
@@ -1897,7 +2168,7 @@ with st.sidebar:
     st.header("📌 분석 탭")
     main_tab = st.radio(
         "분석 항목",
-        ["판매량 분석", "공급량 분석(월)", "공급량 분석(일)", "분기별 판매량 보고서"],
+        ["판매량 분석", "공급량 분석(월)", "공급량 분석(일)", "분기별 판매량 보고서", "고객 검색"],
         index=0,
         key="main_tab"
     )
@@ -2001,6 +2272,135 @@ with st.sidebar:
                 csv_info = f"레포 경로에 {DEFAULT_CSV} 파일이 없습니다."
         st.caption(csv_info)
 
+    elif main_tab == "고객 검색":
+        st.subheader("업종별 데이터 (CSV)")
+        src_cs_csv = st.radio(
+            "데이터 소스",
+            ["레포 파일 사용", "CSV 업로드(.csv)"],
+            index=0,
+            key="cs_csv_src"
+        )
+        cs_csv_info = ""
+        if src_cs_csv == "CSV 업로드(.csv)":
+            up_cs_csvs = st.file_uploader(
+                "가정용외_*.csv 형식 (다중 업로드 가능)",
+                type=["csv"],
+                accept_multiple_files=True,
+                key="cs_csv_uploader"
+            )
+            if up_cs_csvs:
+                df_list_cs = []
+                for f in up_cs_csvs:
+                    try:
+                        df_list_cs.append(pd.read_csv(io.BytesIO(f.getvalue()), encoding="utf-8-sig", thousands=','))
+                    except:
+                        try:
+                            df_list_cs.append(pd.read_csv(io.BytesIO(f.getvalue()), encoding="cp949", thousands=','))
+                        except:
+                            pass
+                if df_list_cs:
+                    st.session_state['cs_merged_csv_df'] = pd.concat(df_list_cs, ignore_index=True)
+                cs_csv_info = f"파일 {len(up_cs_csvs)}개 병합 완료"
+            else:
+                if 'cs_merged_csv_df' in st.session_state:
+                    del st.session_state['cs_merged_csv_df']
+        else:
+            path_csv_cs = Path(__file__).parent / DEFAULT_CSV
+            if path_csv_cs.exists():
+                cs_csv_info = "레포 파일 자동 스캔"
+            else:
+                cs_csv_info = f"레포 경로에 {DEFAULT_CSV} 파일이 없습니다."
+        st.caption(cs_csv_info)
+
+        st.markdown("---")
+        st.subheader("조회 단위")
+        cs_unit = st.radio("단위 선택", ["열량 (GJ)", "부피 (천m³)"], index=0, key="cs_unit")
+
+
+# ─────────────────────────────────────────────────────────
+# CSV 공통 전처리 헬퍼
+# ─────────────────────────────────────────────────────────
+def clean_korean_finance_number_local(val):
+    if pd.isna(val): return 0.0
+    s = str(val).replace(",", "").strip()
+    if not s: return 0.0
+    if s.endswith("-"):
+        s = "-" + s[:-1]
+    elif s.startswith("(") and s.endswith(")"):
+        s = "-" + s[1:-1]
+    s = re.sub(r"[^\d\.-]", "", s)
+    try:
+        return float(s)
+    except:
+        return 0.0
+
+
+def load_and_clean_csv(src_type: str, session_key: str, default_csv: str) -> pd.DataFrame:
+    """CSV를 로드하고 날짜·수치 전처리를 수행해 반환"""
+    df = pd.DataFrame()
+
+    if src_type == "레포 파일 사용":
+        repo_dir = Path(__file__).parent
+        all_csvs = list(repo_dir.glob("*가정용외*.csv")) + list(repo_dir.glob("가정용외*.csv"))
+        all_csvs = list(set(all_csvs))
+        csv_list = []
+        for p in all_csvs:
+            try:
+                csv_list.append(pd.read_csv(p, encoding="utf-8-sig", thousands=','))
+            except:
+                try:
+                    csv_list.append(pd.read_csv(p, encoding="cp949", thousands=','))
+                except:
+                    pass
+        if csv_list:
+            df = pd.concat(csv_list, ignore_index=True)
+    else:
+        if session_key in st.session_state:
+            df = st.session_state[session_key].copy()
+
+    if df.empty:
+        return df
+
+    df.columns = df.columns.str.strip()
+
+    # 수치 컬럼 정리
+    col_map = {}
+    for col in df.columns:
+        col_clean = col.strip()
+        if col_clean.upper() == "사용량(MJ)".upper() and col_clean != "사용량(mj)":
+            col_map[col_clean] = "사용량(mj)"
+        if col_clean.upper() in ["사용량(M3)".upper(), "사용량(M³)".upper()] and col_clean != "사용량(m3)":
+            col_map[col_clean] = "사용량(m3)"
+    if col_map:
+        df = df.rename(columns=col_map)
+    if "사용량(mj)" in df.columns:
+        df["사용량(mj)"] = df["사용량(mj)"].apply(clean_korean_finance_number_local)
+    if "사용량(m3)" in df.columns:
+        df["사용량(m3)"] = df["사용량(m3)"].apply(clean_korean_finance_number_local)
+
+    # 날짜 파싱
+    df["날짜_파싱"] = pd.NaT
+    date_col = None
+    for c in ["청구년월", "매출년월", "년월", "기준년월"]:
+        if c in df.columns:
+            date_col = c
+            break
+
+    if date_col:
+        mask1 = df["날짜_파싱"].isna()
+        df.loc[mask1, "날짜_파싱"] = pd.to_datetime(df.loc[mask1, date_col], format="%b-%y", errors="coerce")
+        mask2 = df["날짜_파싱"].isna()
+        if mask2.any():
+            df.loc[mask2, "날짜_파싱"] = pd.to_datetime(df.loc[mask2, date_col], format="%Y%m", errors="coerce")
+        mask3 = df["날짜_파싱"].isna()
+        if mask3.any():
+            df.loc[mask3, "날짜_파싱"] = pd.to_datetime(df.loc[mask3, date_col], errors="coerce")
+
+    df["연_csv"] = df["날짜_파싱"].dt.year
+    df["월_csv"] = df["날짜_파싱"].dt.month
+
+    return df
+
 
 # ─────────────────────────────────────────────────────────
 # 1) 판매량 분석
@@ -2044,7 +2444,7 @@ if main_tab == "판매량 분석":
 
                 st.markdown("---")
 
-                st.markdown("## 📊 실적 분析")
+                st.markdown("## 📊 실적 분석")
                 monthly_trend_section(df_long, unit_label=unit, key_prefix=prefix + "trend_")
                 half_year_stacked_section(df_long, unit_label=unit, key_prefix=prefix + "stack_")
 
@@ -2052,11 +2452,11 @@ if main_tab == "판매량 분석":
 # ─────────────────────────────────────────────────────────
 # 2) 공급량 분석(월)
 # ─────────────────────────────────────────────────────────
-elif main_tab == "공급량 분析(월)":
-    st.markdown("## 📈 공급량 분析(월)")
+elif main_tab == "공급량 분석(월)":
+    st.markdown("## 📈 공급량 분석(월)")
 
     if 'supply_bytes' not in locals() or supply_bytes is None:
-        st.info("공급량 파일을 불러오면 분析이 표시돼.")
+        st.info("공급량 파일을 불러오면 분석이 표시돼.")
     else:
         month_df, day_df = load_supply_sheets(supply_bytes)
         month_df = clean_supply_month_df(month_df)
@@ -2150,13 +2550,13 @@ elif main_tab == "공급량 분析(월)":
 
 
 # ─────────────────────────────────────────────────────────
-# 3) 공급량 분析(일)
+# 3) 공급량 분석(일)
 # ─────────────────────────────────────────────────────────
-elif main_tab == "공급량 분析(일)":
-    st.markdown("## 📅 공급량 분析(일)")
+elif main_tab == "공급량 분석(일)":
+    st.markdown("## 📅 공급량 분석(일)")
 
     if 'supply_bytes' not in locals() or supply_bytes is None:
-        st.info("공급량 파일을 불러오면 분析이 표시돼.")
+        st.info("공급량 파일을 불러오면 분석이 표시돼.")
     else:
         month_df, day_df = load_supply_sheets(supply_bytes)
         month_df = clean_supply_month_df(month_df)
@@ -2260,62 +2660,17 @@ elif main_tab == "공급량 분析(일)":
 elif main_tab == "분기별 판매량 보고서":
     st.markdown("## 📑 분기별 판매량 보고서")
 
-    def clean_korean_finance_number_local(val):
-        if pd.isna(val): return 0.0
-        s = str(val).replace(",", "").strip()
-        if not s: return 0.0
-        if s.endswith("-"):
-            s = "-" + s[:-1]
-        elif s.startswith("(") and s.endswith(")"):
-            s = "-" + s[1:-1]
-        import re
-        s = re.sub(r"[^\d\.-]", "", s)
-        try:
-            return float(s)
-        except:
-            return 0.0
-
     long_dict_rpt: Dict[str, pd.DataFrame] = {}
     if 'excel_bytes' in locals() and excel_bytes is not None:
         sheets_rpt = load_all_sheets(excel_bytes)
         long_dict_rpt = build_long_dict(sheets_rpt)
 
-    df_csv = pd.DataFrame()
-
-    if src_csv == "레포 파일 사용":
-        repo_dir = Path(__file__).parent
-        all_csvs = list(repo_dir.glob("*가정용외*.csv")) + list(repo_dir.glob("가정용외*.csv"))
-        all_csvs = list(set(all_csvs))
-        csv_list = []
-        for p in all_csvs:
-            try:
-                csv_list.append(pd.read_csv(p, encoding="utf-8-sig", thousands=','))
-            except:
-                try:
-                    csv_list.append(pd.read_csv(p, encoding="cp949", thousands=','))
-                except:
-                    pass
-        if csv_list:
-            df_csv = pd.concat(csv_list, ignore_index=True)
-
-    if df_csv.empty and 'merged_csv_df' in st.session_state:
-        df_csv = st.session_state['merged_csv_df'].copy()
-
-    if not df_csv.empty:
-        df_csv.columns = df_csv.columns.str.strip()
-        col_map = {}
-        for col in df_csv.columns:
-            col_clean = col.strip()
-            if col_clean.upper() == "사용량(MJ)".upper() and col_clean != "사용량(mj)":
-                col_map[col_clean] = "사용량(mj)"
-            if col_clean.upper() in ["사용량(M3)".upper(), "사용량(M³)".upper()] and col_clean != "사용량(m3)":
-                col_map[col_clean] = "사용량(m3)"
-        if col_map:
-            df_csv = df_csv.rename(columns=col_map)
-        if "사용량(mj)" in df_csv.columns:
-            df_csv["사용량(mj)"] = df_csv["사용량(mj)"].apply(clean_korean_finance_number_local)
-        if "사용량(m3)" in df_csv.columns:
-            df_csv["사용량(m3)"] = df_csv["사용량(m3)"].apply(clean_korean_finance_number_local)
+    # CSV 로드
+    df_csv = load_and_clean_csv(
+        src_type=locals().get("src_csv", "레포 파일 사용"),
+        session_key="merged_csv_df",
+        default_csv=DEFAULT_CSV,
+    )
 
     comments_db = load_comments_db()
 
@@ -2368,37 +2723,10 @@ elif main_tab == "분기별 판매량 보고서":
                     df_csv_tab["val_작업"] = pd.to_numeric(df_csv_tab[actual_col], errors="coerce").fillna(0.0) / 1000.0
                 else:
                     df_csv_tab["val_작업"] = 0.0
-
-                val_col = "val_작업"
-
-                df_csv_tab["날짜_파싱"] = pd.NaT
-
-                date_col = None
-                if "청구년월" in df_csv_tab.columns:
-                    date_col = "청구년월"
-                elif "매출년월" in df_csv_tab.columns:
-                    date_col = "매출년월"
-                elif "년월" in df_csv_tab.columns:
-                    date_col = "년월"
-                elif "기준년월" in df_csv_tab.columns:
-                    date_col = "기준년월"
-
-                if date_col:
-                    mask1 = df_csv_tab["날짜_파싱"].isna()
-                    df_csv_tab.loc[mask1, "날짜_파싱"] = pd.to_datetime(df_csv_tab.loc[mask1, date_col], format="%b-%y", errors="coerce")
-
-                    mask2 = df_csv_tab["날짜_파싱"].isna()
-                    if mask2.any():
-                        df_csv_tab.loc[mask2, "날짜_파싱"] = pd.to_datetime(df_csv_tab.loc[mask2, date_col], format="%Y%m", errors="coerce")
-
-                    mask3 = df_csv_tab["날짜_파싱"].isna()
-                    if mask3.any():
-                        df_csv_tab.loc[mask3, "날짜_파싱"] = pd.to_datetime(df_csv_tab.loc[mask3, date_col], errors="coerce")
-
-                df_csv_tab["연_csv"] = df_csv_tab["날짜_파싱"].dt.year
-                df_csv_tab["월_csv"] = df_csv_tab["날짜_파싱"].dt.month
             else:
-                val_col = "val_작업"
+                df_csv_tab["val_작업"] = 0.0 if not df_csv_tab.empty else None
+
+            val_col = "val_작업"
 
             c_y, c_q, c_empty = st.columns([1, 1, 2])
             with c_y:
@@ -2487,7 +2815,7 @@ elif main_tab == "분기별 판매량 보고서":
             def render_usage_trend_report(usage_name, section_num, key_sfx, db_key):
 
                 if df_long_rpt.empty:
-                    st.markdown(f"#### 📈 {section_num}. 용도별 판매량 분析 : {usage_name}")
+                    st.markdown(f"#### 📈 {section_num}. 용도별 판매량 분석 : {usage_name}")
                     st.info("판매량 데이터가 없습니다.")
                     return ""
                 else:
@@ -2508,7 +2836,7 @@ elif main_tab == "분기별 판매량 보고서":
                 st.markdown(
                     f"""
                     <div style="display: flex; align-items: center; gap: 15px; margin-bottom: 10px;">
-                        <h4 style="margin: 0;">📈 {section_num}. 용도별 판매량 分析 : {usage_name}</h4>
+                        <h4 style="margin: 0;">📈 {section_num}. 용도별 판매량 분석 : {usage_name}</h4>
                     </div>
                     """, unsafe_allow_html=True
                 )
@@ -2721,12 +3049,12 @@ elif main_tab == "분기별 판매량 보고서":
 
                     st.markdown("<br>", unsafe_allow_html=True)
 
-                    show_details = st.toggle(f"🔍 {usage_label} 세부 분析 및 고객(Top 30) 보기", value=False, key=f"toggle_{usage_label}{key_sfx}")
+                    show_details = st.toggle(f"🔍 {usage_label} 세부 분석 및 고객(Top 30) 보기", value=False, key=f"toggle_{usage_label}{key_sfx}")
 
                     if show_details:
                         st.markdown("<hr style='border-top: 1px dashed #ccc; margin: 10px 0 20px 0;'>", unsafe_allow_html=True)
 
-                        st.markdown(f"**■ 🔍 {usage_label} 업종 내 고객 상세 分析**")
+                        st.markdown(f"**■ 🔍 {usage_label} 업종 내 고객 상세 분석**")
                         available_industries = [ind for ind in ind_comp["업종"].tolist() if ind not in ["💡 총계", "기타"]]
                         sel_ind = st.selectbox(f"상세 조회할 업종을 선택하세요 ({usage_label})", ["선택 안함"] + available_industries, key=f"sel_ind_{usage_label}{key_sfx}")
 
@@ -2819,7 +3147,7 @@ elif main_tab == "분기별 판매량 보고서":
 
                             st.markdown(f"**🔍 {usage_label} 개별 고객 상세 차트**")
                             all_customers = grp_all_cust["고객명"].tolist()
-                            sel_cust = st.selectbox(f"상세 분析할 고객명을 선택하세요 ({usage_label})", ["선택 안함"] + all_customers, key=f"sel_cust_{usage_label}{key_sfx}")
+                            sel_cust = st.selectbox(f"상세 분석할 고객명을 선택하세요 ({usage_label})", ["선택 안함"] + all_customers, key=f"sel_cust_{usage_label}{key_sfx}")
 
                             if sel_cust != "선택 안함":
                                 c_data = df_sub[df_sub["고객명"] == sel_cust]
@@ -2888,3 +3216,36 @@ elif main_tab == "분기별 판매량 보고서":
                     🖨️ 현재 화면 전체를 PDF로 다운로드 (인쇄)
                 </button>
             """, unsafe_allow_html=True)
+
+
+# ─────────────────────────────────────────────────────────
+# 5) 고객 검색
+# ─────────────────────────────────────────────────────────
+elif main_tab == "고객 검색":
+    st.markdown("## 🔍 고객 검색")
+
+    # 단위 선택에 따른 컬럼 결정
+    cs_unit_sel = locals().get("cs_unit", "열량 (GJ)")
+    if cs_unit_sel == "열량 (GJ)":
+        cs_raw_col = "사용량(mj)"
+        cs_unit_str = "GJ"
+    else:
+        cs_raw_col = "사용량(m3)"
+        cs_unit_str = "천m³"
+
+    # CSV 로드
+    cs_src_type = locals().get("src_cs_csv", "레포 파일 사용")
+    df_cs = load_and_clean_csv(
+        src_type=cs_src_type,
+        session_key="cs_merged_csv_df",
+        default_csv=DEFAULT_CSV,
+    )
+
+    # val_col 생성 (GJ 단위로 환산: MJ/1000 or m3/1000)
+    cs_val_col = "cs_val_작업"
+    if not df_cs.empty and cs_raw_col in df_cs.columns:
+        df_cs[cs_val_col] = pd.to_numeric(df_cs[cs_raw_col], errors="coerce").fillna(0.0) / 1000.0
+    elif not df_cs.empty:
+        df_cs[cs_val_col] = 0.0
+
+    customer_search_tab(df_cs, val_col=cs_val_col, unit_str=cs_unit_str, key_prefix="cs_")
