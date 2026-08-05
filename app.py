@@ -1993,10 +1993,15 @@ def customer_search_tab(df_csv: pd.DataFrame, val_col: str, unit_str: str, key_p
             break
     addr_val = ""
     if addr_col:
-        addrs = cust_df[addr_col].dropna().astype(str).unique().tolist()
-        addrs = [a for a in addrs if a.strip() and a.strip() != "nan"]
-        if addrs:
-            addr_val = addrs[0]  # 대표 주소 1개만 표시
+        # 가장 최신 날짜 기준 주소 사용
+        cust_addr_df = cust_df[[addr_col, "날짜_파싱"]].dropna(subset=[addr_col])
+        cust_addr_df = cust_addr_df[cust_addr_df[addr_col].astype(str).str.strip().ne("") & cust_addr_df[addr_col].astype(str).str.strip().ne("nan")]
+        if not cust_addr_df.empty:
+            if "날짜_파싱" in cust_addr_df.columns and cust_addr_df["날짜_파싱"].notna().any():
+                latest_row = cust_addr_df.sort_values("날짜_파싱", ascending=False).iloc[0]
+            else:
+                latest_row = cust_addr_df.iloc[-1]
+            addr_val = str(latest_row[addr_col]).strip()
 
     info_parts = []
     if prod_name:
